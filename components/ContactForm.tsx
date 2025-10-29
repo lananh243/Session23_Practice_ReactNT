@@ -18,6 +18,7 @@ interface ContactFormProps {
   errors: FieldErrors<ContactFormData>;
   onSubmit: () => void;
   isEdit?: boolean;
+  loading?: boolean;
 }
 
 const ContactForm: React.FC<ContactFormProps> = ({
@@ -25,6 +26,7 @@ const ContactForm: React.FC<ContactFormProps> = ({
   errors,
   onSubmit,
   isEdit,
+  loading,
 }) => {
   return (
     <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
@@ -85,7 +87,7 @@ const ContactForm: React.FC<ContactFormProps> = ({
         />
 
         <View style={styles.buttonContainer}>
-          <Button title={isEdit ? "Cập nhật" : "Thêm mới"} onPress={onSubmit} />
+          <Button title={isEdit ? "Cập nhật" : "Thêm mới"} onPress={onSubmit}/>
         </View>
       </View>
     </TouchableWithoutFeedback>

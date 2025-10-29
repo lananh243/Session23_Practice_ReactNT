@@ -1,16 +1,17 @@
-// app/(tabs)/(contacts)/[id].tsx
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
-  SafeAreaView,
   StyleSheet,
   Switch,
   Text,
   View,
 } from "react-native";
-import { useContactData } from "../../../hooks/useContactData";
-import { ContactTag } from "../../../types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getContactById, toggleBlockContact } from "@/apis/contact.api";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ContactTag } from "@/types";
 
 const getTagColor = (tag: ContactTag) => {
   switch (tag) {
@@ -27,34 +28,57 @@ const getTagColor = (tag: ContactTag) => {
 
 export default function ContactDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { contacts, toggleBlockStatus } = useContactData();
+  const queryClient = useQueryClient();
+  const [isBlocked, setIsBlocked] = useState(false);
 
-  // Tìm contact từ state chung
-  const contact = contacts.find((p) => p.id === id);
-  const [isBlocked, setIsBlocked] = useState(contact?.isBlocked || false);
+  const {
+    data: contact,
+    isLoading,
+    error,
+  } = useQuery({
+    queryKey: ["contact", id],
+    queryFn: () => getContactById(id!),
+    enabled: !!id,
+  });
 
-  // Cập nhật state của switch nếu data chung thay đổi
   useEffect(() => {
     setIsBlocked(contact?.isBlocked || false);
   }, [contact]);
 
+  const toggleBlockStatus = useMutation({
+    mutationFn: () => toggleBlockContact(id!),
+    onSuccess: (updatedContact) => {
+      queryClient.setQueryData(["contact", id], updatedContact);
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+      setIsBlocked(updatedContact.isBlocked);
+
+      Alert.alert(
+        updatedContact.isBlocked ? "Đã chặn" : "Đã bỏ chặn",
+        `${updatedContact.name} đã được ${
+          updatedContact.isBlocked ? "thêm vào" : "xóa khỏi"
+        } danh sách đen.`
+      );
+    },
+    onError: () => {
+      Alert.alert("Lỗi", "Không thể cập nhật trạng thái chặn.");
+      setIsBlocked((prev) => !prev); // rollback UI
+    },
+  });
+
   const onToggleSwitch = () => {
-    if (!contact) return;
-
-    // UI-only logic
-    const newState = !isBlocked;
-    setIsBlocked(newState); // Cập nhật UI ngay lập tức
-    toggleBlockStatus(contact.id); // Cập nhật state chung
-
-    Alert.alert(
-      newState ? "Đã chặn" : "Đã bỏ chặn",
-      `${contact.name} đã được ${
-        newState ? "thêm vào" : "xóa khỏi"
-      } danh sách đen.`
-    );
+    setIsBlocked((prev) => !prev);
+    toggleBlockStatus.mutate();
   };
 
-  if (!contact) {
+  if (isLoading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <ActivityIndicator size="large" color="#007AFF" />
+      </SafeAreaView>
+    );
+  }
+
+  if (error || !contact) {
     return (
       <SafeAreaView style={styles.container}>
         <Text style={styles.errorText}>Không tìm thấy liên hệ.</Text>
@@ -66,7 +90,9 @@ export default function ContactDetailScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{contact.name[0].toUpperCase()}</Text>
+          <Text style={styles.avatarText}>
+            {contact?.name ? contact.name[0].toUpperCase() : "?"}
+          </Text>
         </View>
         <Text style={styles.name}>{contact.name}</Text>
         <Text style={styles.phone}>{contact.phone}</Text>
@@ -94,15 +120,13 @@ export default function ContactDetailScreen() {
           />
         </View>
         <Text style={styles.blockDescription}>
-          Các cuộc gọi và tin nhắn từ số này sẽ bị chặn và không thông báo cho
-          bạn.
+          Các cuộc gọi và tin nhắn từ số này sẽ bị chặn và không thông báo cho bạn.
         </Text>
       </View>
     </SafeAreaView>
   );
 }
 
-// ... Styles
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "white" },
   content: { padding: 20, alignItems: "center" },

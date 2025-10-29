@@ -5,11 +5,14 @@ import React from "react";
 import { useForm } from "react-hook-form";
 import * as yup from "yup";
 import ContactForm from "../../../components/ContactForm";
-import { useContactData } from "../../../hooks/useContactData";
 import { ContactFormData, ContactTag } from "../../../types";
+import { createContact } from "@/apis/contact.api";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert } from "react-native";
 
-// Regex đơn giản cho SĐT Việt Nam
-const phoneRegExp = /^(0|\+84)[3|5|7|8|9|1[2|6|8|9]]+([0-9]{8})$/;
+// Regex chuẩn cho SĐT Việt Nam
+const phoneRegExp = /^(0|\+84)(3|5|7|8|9)[0-9]{8}$/;
+
 
 // Định nghĩa schema validation
 const schema = yup.object().shape({
@@ -26,7 +29,7 @@ const schema = yup.object().shape({
 
 export default function AddContactScreen() {
   const router = useRouter();
-  const { addContact } = useContactData();
+  const queryClient = useQueryClient();
   const {
     control,
     handleSubmit,
@@ -40,11 +43,22 @@ export default function AddContactScreen() {
     },
   });
 
+  // Them mới liên hệ
+  const addContact = useMutation({
+    mutationFn: createContact,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+      Alert.alert("Thành công", "Đã thêm liên hệ mới.");
+      router.back();
+    },
+    onError: () => {
+      Alert.alert("Lỗi", "Không thể thêm liên hệ.");
+    },
+  });
   // Giả lập hàm submit
   const onSubmit = (data: ContactFormData) => {
     console.log("Dữ liệu thêm mới (UI-only):", data);
-    addContact(data); // Cập nhật state chung
-    router.back();
+    addContact.mutate(data);
   };
 
   return (
@@ -52,6 +66,8 @@ export default function AddContactScreen() {
       control={control}
       errors={errors}
       onSubmit={handleSubmit(onSubmit)}
+      isEdit={false}
+      loading={addContact.isPending}
     />
   );
 }

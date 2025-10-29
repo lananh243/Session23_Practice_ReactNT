@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import React from "react";
 import {
+  Alert,
   FlatList,
   StyleSheet,
   Text,
@@ -9,28 +10,61 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useContactData } from "../../hooks/useContactData";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getBlockedContacts, toggleBlockContact } from "@/apis/contact.api";
 
 export default function BlacklistScreen() {
-  // Sử dụng hook chung
-  const { contacts, toggleBlockStatus } = useContactData();
+  const queryClient = useQueryClient();
 
-  // Lọc danh sách bị chặn
-  const blockedContacts = contacts.filter((c) => c.isBlocked);
+  // Lấy danh sách liên hệ bị chặn
+  const { data: contacts, isLoading, isError, refetch } = useQuery({
+    queryKey: ["blockedContacts"],
+    queryFn: getBlockedContacts,
+  });
+
+  // Mutation để bỏ chặn
+  const unblockMutation = useMutation({
+    mutationFn: (id: string) => toggleBlockContact(id),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["blockedContacts"] });
+      queryClient.invalidateQueries({ queryKey: ["contacts"] }); // Đồng bộ danh bạ
+      Alert.alert("Thành công", `${updated.name} đã được bỏ chặn.`);
+    },
+    onError: () => {
+      Alert.alert("Lỗi", "Không thể bỏ chặn liên hệ.");
+    },
+  });
 
   // Giả lập refresh khi quay lại tab
-  const [refresh, setRefresh] = React.useState(0);
   useFocusEffect(
     React.useCallback(() => {
-      setRefresh((r) => r + 1); // Cập nhật lại state để re-render
-    }, [])
+      refetch(); // Lấy lại danh sách khi tab focus
+    }, [refetch])
   );
 
   const handleUnblock = (id: string) => {
-    // Đây là UI-only, ta chỉ gọi hàm từ hook
-    toggleBlockStatus(id);
-    console.log(`Bỏ chặn (UI-only) cho ID: ${id}`);
+    unblockMutation.mutate(id);
   };
+
+  if (isLoading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <Text style={{ textAlign: "center", marginTop: 20 }}>Đang tải...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (isError) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <Text style={{ textAlign: "center", marginTop: 20, color: "red" }}>
+          Lỗi khi tải danh sách
+        </Text>
+      </SafeAreaView>
+    );
+  }
+
+  const blockedContacts = contacts?.filter((c) => c.isBlocked) || [];
 
   return (
     <SafeAreaView style={styles.container}>

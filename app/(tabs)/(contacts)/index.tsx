@@ -1,8 +1,10 @@
 // app/(tabs)/(contacts)/index.tsx
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
-import React, { useLayoutEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Button,
   ListRenderItem,
   Modal,
@@ -15,8 +17,9 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useContactData } from "../../../hooks/useContactData";
 import { Contact, ContactSection, ContactTag } from "../../../types";
+import { deleteContactById, getContacts } from "@/apis/contact.api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 // --- Helper functions ---
 const getTagColor = (tag: ContactTag) => {
@@ -70,26 +73,43 @@ const processContacts = (
 export default function ContactListScreen() {
   const navigation = useNavigation();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
-  const { contacts, deleteContact } = useContactData();
   const [searchQuery, setSearchQuery] = useState("");
   const [modalVisible, setModalVisible] = useState(false);
-  const [selectedContactId, setSelectedContactId] = useState<string | null>(
-    null
-  );
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+
+  // Lấy danh sách liên hệ
+  const {data: contacts = [], isLoading, isError, refetch} = useQuery({
+    queryKey: ["contacts"],
+    queryFn: getContacts,
+  });
+
+  // Xóa liên hệ (UI-only)
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteContactById(id),
+    onSuccess: (_, id) => {
+      queryClient.setQueryData<Contact[]>(["contacts"], (old) =>
+        old ? old.filter((c) => c.id !== id) : []
+      );
+      Alert.alert("Thành công", "Liên hệ đã được xóa.");
+    },
+    onError: () => {
+      Alert.alert("Lỗi", "Không thể xóa liên hệ.");
+    },
+  });
 
   // Giả lập refresh khi quay lại tab
-  const [refresh, setRefresh] = React.useState(0);
   useFocusEffect(
     React.useCallback(() => {
-      setRefresh((r) => r + 1); // Cập nhật lại state để re-render
-    }, [])
+      refetch(); // Lấy lại danh sách khi tab focus
+    }, [refetch])
   );
 
   // Sử dụng useMemo để tối ưu việc lọc và nhóm
   const contactSections = useMemo(
     () => processContacts(contacts, searchQuery),
-    [contacts, searchQuery, refresh] // Thêm refresh vào dependency
+    [contacts, searchQuery] // Thêm refresh vào dependency
   );
 
   // Thêm nút "Thêm mới" (+) vào header
@@ -117,7 +137,7 @@ export default function ContactListScreen() {
 
   const handleDelete = () => {
     if (selectedContactId) {
-      deleteContact(selectedContactId); // Cập nhật state chung
+      deleteMutation.mutate(selectedContactId);
     }
     setModalVisible(false);
     setSelectedContactId(null);
@@ -185,20 +205,31 @@ export default function ContactListScreen() {
         />
       </View>
 
-      <SectionList
-        sections={contactSections}
-        keyExtractor={(item) => item.id}
-        renderItem={renderContactItem}
-        renderSectionHeader={({ section: { title } }) => (
-          <Text style={styles.sectionHeader}>{title}</Text>
-        )}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="people-outline" size={50} color="#ccc" />
-            <Text style={styles.emptyText}>Danh bạ trống</Text>
-          </View>
-        }
-      />
+      {isLoading ? (
+        <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+          <ActivityIndicator size="large" color="#007AFF" />
+        </View>
+      ) : isError ? (
+        <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+          <Text style={{ color: "red" }}>Lỗi khi tải danh bạ</Text>
+        </View>
+      ):(
+        <SectionList
+          sections={contactSections}
+          keyExtractor={(item) => item.id.toString()}
+          renderItem={renderContactItem}
+          renderSectionHeader={({ section: { title } }) => (
+            <Text style={styles.sectionHeader}>{title}</Text>
+          )}
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Ionicons name="people-outline" size={50} color="#ccc" />
+              <Text style={styles.emptyText}>Danh bạ trống</Text>
+            </View>
+          }
+        />
+      )}
+      
 
       {/* Modal xác nhận xóa */}
       <Modal
